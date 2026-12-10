@@ -169,6 +169,18 @@ class AnimalEscapeGame {
     } catch (e) {}
   }
 
+  reportEvent(name, params) {
+    try {
+      const data = Object.assign({ lvl: this.curLvlIdx + 1 }, params || {});
+      if (typeof wx !== "undefined" && wx.reportEvent) {
+        wx.reportEvent(name, data);
+      } else if (typeof window !== "undefined") {
+        window.__GAME_EVENTS__ = window.__GAME_EVENTS__ || [];
+        window.__GAME_EVENTS__.push({ t: Date.now(), event: name, data });
+      }
+    } catch (e) {}
+  }
+
   shareScore() {
     try {
       if (typeof wx !== "undefined" && wx.shareAppMessage) {
@@ -208,6 +220,7 @@ class AnimalEscapeGame {
           AUDIO.setBgmDuck(false);
           if (!res || res.isEnded) {
             this.adsWatched++;
+    this.reportEvent("ad_reward_grant", { prop: label });
             const cb = this._pendingAdCb;
             this._pendingAdCb = null;
             if (cb) cb();
@@ -278,7 +291,7 @@ class AnimalEscapeGame {
     }
     const spanX = Math.max(4.5, maxX - minX + 1.8);
     const spanY = Math.max(4.5, maxY - minY + 1.8);
-    const topSpace = this.safeTop + 56;
+    const topSpace = this.safeTop + 76;
     const botSpace = 96;
     const availW = this.W * 0.94;
     const availH = Math.max(220, this.H - topSpace - botSpace);
@@ -352,6 +365,7 @@ class AnimalEscapeGame {
     this.smokes.length = 0; this.pops.length = 0; this.confetti.length = 0;
     this.recomputeGridLayout();
     this.setupCardDealEntrance();
+    this.reportEvent("level_start", { total: this.totalAnimals });
   }
 
   getProgress() {
@@ -451,6 +465,7 @@ class AnimalEscapeGame {
     const clearOnes = active.filter(a => !this.findBlocker(a));
     if (clearOnes.length === 0) {
       if (active.length <= 5 && this.autoResolveEndgameSoftlock(active)) return;
+      if (!this.deadlockedNow) this.reportEvent("level_deadlock", { pct: this.getProgress().pct, rem: active.length });
       this.deadlockedNow = true;
     } else {
       this.deadlockedNow = false;
@@ -517,6 +532,7 @@ class AnimalEscapeGame {
     this._saveProgress();
     this.deadlockedNow = false; this.nudgeActive = false;
     this.vibrate("heavy"); AUDIO.playWin();
+    this.reportEvent("level_win", { moves: this.moves, max_combo: this.maxCombo, ads: this.adsWatched });
     for (let i = 0; i < 48; i++) {
       this.confetti.push({
         x: this.W * 0.5, y: this.H * 0.42,
@@ -600,6 +616,7 @@ class AnimalEscapeGame {
       }
 
       // 3. 顶部精致按钮（设置 / 105关选关）
+      if (this.activeTool && hitRect(px, py, this.uiRects.toolBanner)) { AUDIO.playClick(); this.activeTool = null; return; }
       if (hitRect(px, py, this.uiRects.btnSettings)) { AUDIO.playClick(); this.showSettings = true; return; }
       if (hitRect(px, py, this.uiRects.btnMap)) {
         AUDIO.playClick();
@@ -1045,14 +1062,29 @@ class AnimalEscapeGame {
       ctx.restore();
     }
 
-    // 道具提示横幅
+    // 道具提示横幅（点击横幅可直接取消道具模式）
     if (this.activeTool) {
-      const txt = this.activeTool === "GRAB" ? "抓走模式：点任意小动物直接带走" : "翻转模式：点任意小动物 180度 掉头";
-      const bw = Math.min(W - 32, 248), bh = 28, bx = (W - bw) * 0.5, by = topY + 46;
+      const txt = this.activeTool === "GRAB" ? "抓走模式：点动物带走（点此取消）" : "翻转模式：点动物掉头（点此取消）";
+      const bw = Math.min(W - 24, 264), bh = 28, bx = (W - bw) * 0.5, by = topY + 44;
+      this.uiRects.toolBanner = { x: bx, y: by, w: bw, h: bh };
       ctx.fillStyle = "rgba(56,36,26,0.92)"; rrect(ctx, bx, by, bw, bh, 14); ctx.fill();
       ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 2; ctx.stroke();
-      ctx.fillStyle = "#ffd166"; ctx.font = "bold 11.5px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillStyle = "#ffd166"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(txt, W * 0.5, by + bh * 0.5);
+    } else {
+      this.uiRects.toolBanner = null;
+    }
+
+    // 第1关首触轻量引导气泡（零拦截，点中第一只自动消失）
+    if (this.curLvlIdx === 0 && this.moves === 0 && !this.isDealing && !this.levelWon && !this.showSettings && !this.showLevelMap) {
+      const tipW = Math.min(W - 28, 286), tipH = 28, tipX = (W - tipW) * 0.5, tipY = H - 108;
+      ctx.save();
+      ctx.globalAlpha = 0.85 + 0.15 * Math.sin(t * 4);
+      ctx.fillStyle = "rgba(56,36,26,0.88)"; rrect(ctx, tipX, tipY, tipW, tipH, 14); ctx.fill();
+      ctx.strokeStyle = "#ffe066"; ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.fillStyle = "#fff8dc"; ctx.font = "bold 11.5px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("轻点前方无阻挡的小动物，帮它们全部逃出牧场！", W * 0.5, tipY + tipH * 0.5);
+      ctx.restore();
     }
 
     // 软提示
@@ -1321,7 +1353,7 @@ class AnimalEscapeGame {
     this.lastTs = now;
     const t = now / 1000;
 
-    if (this.comboTimer > 0) { this.comboTimer -= dt; if (this.comboTimer <= 0) this.combo = 0; }
+    if (this.comboTimer > 0 && !this.showSettings && !this.showLevelMap && !this.mockAd) { this.comboTimer -= dt; if (this.comboTimer <= 0) this.combo = 0; }
     if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
     if (this.praiseTimer > 0) this.praiseTimer = Math.max(0, this.praiseTimer - dt);
     if (this.toastTimer > 0) this.toastTimer = Math.max(0, this.toastTimer - dt);

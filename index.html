@@ -108,6 +108,11 @@
         shareAppMessage: function () {},
         onAudioInterruptionBegin: function () {},
         onAudioInterruptionEnd: function () {},
+        reportEvent: function (name, data) {
+          if (typeof console !== "undefined" && console.debug) {
+            console.debug("[wx.reportEvent]", name, data);
+          }
+        },
         onHide: function (cb) {
           if (typeof cb === "function") {
             document.addEventListener("visibilitychange", function () {
@@ -186,7 +191,7 @@
 
       Promise.all(
         modulePaths.map(function (p) {
-          return fetch(p).then(function (r) {
+          return fetch(p + (window.location.search || "")).then(function (r) {
             if (!r.ok) throw new Error("Failed to load " + p + ": " + r.status);
             return r.text();
           });
