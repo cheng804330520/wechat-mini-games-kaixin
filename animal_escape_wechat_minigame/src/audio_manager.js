@@ -61,6 +61,25 @@ class AudioManager {
     return this.getBgmLabel();
   }
 
+  setBgmIndex(idx) {
+    this.bgmIdx = ((idx % BGM_TRACKS.length) + BGM_TRACKS.length) % BGM_TRACKS.length;
+    if (this.bgmCtx) {
+      try {
+        this.bgmCtx.src = BGM_TRACKS[this.bgmIdx].src;
+        this.bgmCtx.loop = true;
+        this.bgmCtx.volume = 0.42;
+      } catch (e) {}
+    }
+  }
+
+  pauseForLifecycle() {
+    if (this.bgmCtx) { try { this.bgmCtx.pause(); } catch (e) {} }
+  }
+
+  resumeFromLifecycle() {
+    if (this.bgmOn && this.bgmCtx) { try { this.bgmCtx.play(); } catch (e) {} }
+  }
+
   startBgm() {
     if (!this.bgmOn || !this.bgmCtx) return;
     try { this.bgmCtx.play(); } catch (e) {}

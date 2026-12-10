@@ -89,6 +89,39 @@
           };
         },
         setInnerAudioOption: function () {},
+        getStorageSync: function (key) {
+          try {
+            const raw = window.localStorage.getItem("wx_storage_" + key);
+            if (raw === null) return "";
+            try { return JSON.parse(raw); } catch (e) { return raw; }
+          } catch (e) {
+            return "";
+          }
+        },
+        setStorageSync: function (key, value) {
+          try {
+            window.localStorage.setItem("wx_storage_" + key, JSON.stringify(value));
+          } catch (e) {}
+        },
+        showShareMenu: function () {},
+        onShareAppMessage: function () {},
+        shareAppMessage: function () {},
+        onAudioInterruptionBegin: function () {},
+        onAudioInterruptionEnd: function () {},
+        onHide: function (cb) {
+          if (typeof cb === "function") {
+            document.addEventListener("visibilitychange", function () {
+              if (document.hidden) cb();
+            });
+          }
+        },
+        onShow: function (cb) {
+          if (typeof cb === "function") {
+            document.addEventListener("visibilitychange", function () {
+              if (!document.hidden) cb();
+            });
+          }
+        },
         createInnerAudioContext: function () {
           const audio = new Audio();
           audio.preload = "auto";

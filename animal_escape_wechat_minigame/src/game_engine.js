@@ -3,6 +3,7 @@ const LEVELS = require("./levels_data.js");
 const MANIFEST = require("./assets_manifest.js");
 const AUDIO = require("./audio_manager.js");
 
+const SPECIES_NAMES = ["pig_pink","cat_orange","cow_milk","sheep_white","corgi_gold","capybara_zen","bunny_pink","mouse_gray","fox_orange"];
 const DIRS = [
   { du:  1, dv:  0, ang:  Math.PI * 0.25, flip: 1 },
   { du: -1, dv:  0, ang: -Math.PI * 0.75, flip: 0 },
@@ -98,8 +99,14 @@ class AnimalEscapeGame {
 
     this.uiRects = {};
     this.vibeOn = true;
+    this.showSettings = false;
+    this.showLevelMap = false;
+    this.mapPage = 0;
+    this.clearedSet = new Set();
+    this._loadProgress();
+    this._initWeChatLifecycle();
     this._bindTouch();
-    this.loadLevel(0);
+    this.loadLevel(this.curLvlIdx || 0);
 
     this.lastTs = Date.now();
     const loop = () => {
@@ -107,6 +114,69 @@ class AnimalEscapeGame {
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
+  }
+
+  _loadProgress() {
+    try {
+      let raw = null;
+      if (typeof wx !== "undefined" && wx.getStorageSync) raw = wx.getStorageSync("animal_escape_save_v8");
+      else if (typeof localStorage !== "undefined") raw = localStorage.getItem("animal_escape_save_v8");
+      if (raw) {
+        const d = (typeof raw === "string") ? JSON.parse(raw) : raw;
+        if (typeof d.curLvlIdx === "number" && d.curLvlIdx >= 0 && d.curLvlIdx < LEVELS.length) this.curLvlIdx = d.curLvlIdx;
+        if (Array.isArray(d.cleared)) this.clearedSet = new Set(d.cleared);
+        if (typeof d.vibeOn === "boolean") this.vibeOn = d.vibeOn;
+        if (typeof d.bgmOn === "boolean") AUDIO.bgmOn = d.bgmOn;
+        if (typeof d.bgmIdx === "number") AUDIO.setBgmIndex(d.bgmIdx);
+      }
+    } catch (e) {}
+  }
+
+  _saveProgress() {
+    try {
+      const payload = JSON.stringify({
+        curLvlIdx: this.curLvlIdx,
+        cleared: Array.from(this.clearedSet),
+        vibeOn: this.vibeOn,
+        bgmOn: AUDIO.bgmOn,
+        bgmIdx: AUDIO.bgmIdx
+      });
+      if (typeof wx !== "undefined" && wx.setStorageSync) wx.setStorageSync("animal_escape_save_v8", payload);
+      else if (typeof localStorage !== "undefined") localStorage.setItem("animal_escape_save_v8", payload);
+    } catch (e) {}
+  }
+
+  _initWeChatLifecycle() {
+    try {
+      if (typeof wx !== "undefined") {
+        if (wx.showShareMenu) wx.showShareMenu({ withShareTicket: true, menus: ["shareAppMessage", "shareTimeline"] });
+        if (wx.onShareAppMessage) {
+          wx.onShareAppMessage(() => ({
+            title: "我已经冲到第" + (this.curLvlIdx + 1) + "关啦！这群小动物你能全挪走吗？"
+          }));
+        }
+        if (wx.onHide) wx.onHide(() => AUDIO.pauseForLifecycle());
+        if (wx.onShow) wx.onShow(() => AUDIO.resumeFromLifecycle());
+        if (wx.onAudioInterruptionBegin) wx.onAudioInterruptionBegin(() => AUDIO.pauseForLifecycle());
+        if (wx.onAudioInterruptionEnd) wx.onAudioInterruptionEnd(() => AUDIO.resumeFromLifecycle());
+      }
+      if (typeof document !== "undefined" && document.addEventListener) {
+        document.addEventListener("visibilitychange", () => {
+          if (document.hidden) AUDIO.pauseForLifecycle();
+          else AUDIO.resumeFromLifecycle();
+        });
+      }
+    } catch (e) {}
+  }
+
+  shareScore() {
+    try {
+      if (typeof wx !== "undefined" && wx.shareAppMessage) {
+        wx.shareAppMessage({ title: "我刚通关《萌宠大逃脱》第" + (this.curLvlIdx + 1) + "关（最高连击 x" + Math.max(1, this.maxCombo) + "），敢来挑战吗？" });
+      } else {
+        this.showToast("已生成战绩卡片，微信端可直接分享给好友！");
+      }
+    } catch (e) {}
   }
 
   _createImg(src) {
@@ -252,16 +322,29 @@ class AnimalEscapeGame {
   loadLevel(idx) {
     this.curLvlIdx = (idx + LEVELS.length) % LEVELS.length;
     const lvl = LEVELS[this.curLvlIdx];
-    this.totalAnimals = lvl.animals.length;
-    this.animals = lvl.animals.map(item => ({
-      ...item,
-      state: "IDLE", st: 0,
-      x: 0, y: 0, homeX: 0, homeY: 0,
-      ang: DIRS[item.dir].ang,
-      bonkStartX: 0, bonkStartY: 0, bonkImpactX: 0, bonkImpactY: 0, bonkRunDur: 0.12, bonkSteps: 0,
-      flipStartAng: 0, flipEndAng: 0,
-      dealDelay: 0, dealDur: 0.26, dealStartX: 0, dealStartY: 0, dealArcDir: 0, dealScale: 1, dealAlpha: 1, dealLiftY: 0, dealSpin: 0, dealLandBounce: 0
-    }));
+    this._saveProgress();
+    this.showSettings = false; this.showLevelMap = false;
+    const rawList = lvl.a || lvl.animals || [];
+    this.totalAnimals = rawList.length;
+    this.animals = rawList.map((row, i) => {
+      const isArr = Array.isArray(row);
+      const u = isArr ? row[0] : row.u;
+      const v = isArr ? row[1] : row.v;
+      const dir = isArr ? row[2] : row.dir;
+      const sp = isArr ? (SPECIES_NAMES[row[3]] || "pig_pink") : row.sp;
+      const isKnot = isArr ? !!row[4] : !!row.isKnot;
+      const axis = dir <= 1 ? "U" : "V";
+      return {
+        id: i, u, v, dir, axis, sp, isKnot,
+        state: "IDLE", st: 0,
+        x: 0, y: 0, homeX: 0, homeY: 0,
+        ang: DIRS[dir].ang,
+        bonkStartX: 0, bonkStartY: 0, bonkImpactX: 0, bonkImpactY: 0, bonkRunDur: 0.12, bonkSteps: 0,
+        flipStartAng: 0, flipEndAng: 0,
+        phase: i * 1.13 + (u * 0.37) + (v * 0.51),
+        dealDelay: 0, dealDur: 0.26, dealStartX: 0, dealStartY: 0, dealArcDir: 0, dealScale: 1, dealAlpha: 1, dealLiftY: 0, dealSpin: 0, dealLandBounce: 0
+      };
+    });
     this.activeTool = null; this.hintId = null;
     this.moves = 0; this.bonks = 0; this.combo = 0; this.maxCombo = 0; this.comboTimer = 0; this.praiseMega = false; AUDIO.resetLevelVoiceState(); this.adsWatched = 0;
     this.deadlockedNow = false; this.deadlockBonks = 0; this.nudgeActive = false; this.levelWon = false;
@@ -430,6 +513,8 @@ class AnimalEscapeGame {
   triggerWin() {
     if (this.levelWon) return;
     this.levelWon = true;
+    this.clearedSet.add(this.curLvlIdx);
+    this._saveProgress();
     this.deadlockedNow = false; this.nudgeActive = false;
     this.vibrate("heavy"); AUDIO.playWin();
     for (let i = 0; i < 48; i++) {
@@ -474,17 +559,54 @@ class AnimalEscapeGame {
       // 2. 通关弹窗按钮
       if (this.levelWon) {
         if (hitRect(px, py, this.uiRects.winReplay)) { AUDIO.playClick(); this.loadLevel(this.curLvlIdx); }
+        else if (hitRect(px, py, this.uiRects.winShare)) { AUDIO.playClick(); this.shareScore(); }
         else if (hitRect(px, py, this.uiRects.winNext)) { AUDIO.playClick(); this.loadLevel(this.curLvlIdx + 1); }
         return;
       }
 
-      // 3. 顶部切关与重玩/音效按钮
-      if (hitRect(px, py, this.uiRects.prevLvl)) { AUDIO.playClick(); this.loadLevel(this.curLvlIdx - 1); return; }
-      if (hitRect(px, py, this.uiRects.nextLvl)) { AUDIO.playClick(); this.loadLevel(this.curLvlIdx + 1); return; }
-      if (hitRect(px, py, this.uiRects.restart)) { AUDIO.playClick(); this.loadLevel(this.curLvlIdx); return; }
-      if (hitRect(px, py, this.uiRects.bgmBtn)) { AUDIO.toggleBgm(); return; }
-      if (hitRect(px, py, this.uiRects.bgmSwitchBtn)) { AUDIO.playClick(); AUDIO.switchBgm(); return; }
-      if (hitRect(px, py, this.uiRects.vibeBtn)) { this.vibeOn = !this.vibeOn; AUDIO.playClick(); if (this.vibeOn) this.vibrate("light"); return; }
+      // 2b. 设置弹窗拦截
+      if (this.showSettings) {
+        if (hitRect(px, py, this.uiRects.setClose)) { AUDIO.playClick(); this.showSettings = false; return; }
+        if (hitRect(px, py, this.uiRects.setBgm)) { AUDIO.toggleBgm(); this._saveProgress(); return; }
+        if (hitRect(px, py, this.uiRects.setBgmStyle)) { AUDIO.playClick(); AUDIO.switchBgm(); this._saveProgress(); return; }
+        if (hitRect(px, py, this.uiRects.setVibe)) { this.vibeOn = !this.vibeOn; AUDIO.playClick(); if (this.vibeOn) this.vibrate("light"); this._saveProgress(); return; }
+        if (hitRect(px, py, this.uiRects.setRestart)) { AUDIO.playClick(); this.showSettings = false; this.loadLevel(this.curLvlIdx); return; }
+        if (!hitRect(px, py, this.uiRects.setPanel)) { this.showSettings = false; }
+        return;
+      }
+
+      // 2c. 105关选关地图弹窗拦截
+      if (this.showLevelMap) {
+        if (hitRect(px, py, this.uiRects.mapClose)) { AUDIO.playClick(); this.showLevelMap = false; return; }
+        if (hitRect(px, py, this.uiRects.mapPrev)) { AUDIO.playClick(); this.mapPage = Math.max(0, this.mapPage - 1); return; }
+        if (hitRect(px, py, this.uiRects.mapNext)) {
+          AUDIO.playClick();
+          const maxP = Math.ceil(LEVELS.length / 15) - 1;
+          this.mapPage = Math.min(maxP, this.mapPage + 1);
+          return;
+        }
+        if (this.uiRects.mapCells) {
+          for (const mc of this.uiRects.mapCells) {
+            if (hitRect(px, py, mc)) {
+              AUDIO.playClick();
+              this.showLevelMap = false;
+              this.loadLevel(mc.idx);
+              return;
+            }
+          }
+        }
+        if (!hitRect(px, py, this.uiRects.mapPanel)) { this.showLevelMap = false; }
+        return;
+      }
+
+      // 3. 顶部精致按钮（设置 / 105关选关）
+      if (hitRect(px, py, this.uiRects.btnSettings)) { AUDIO.playClick(); this.showSettings = true; return; }
+      if (hitRect(px, py, this.uiRects.btnMap)) {
+        AUDIO.playClick();
+        this.mapPage = Math.floor(this.curLvlIdx / 15);
+        this.showLevelMap = true;
+        return;
+      }
 
       if (this.isDealing) return;
 
@@ -799,109 +921,153 @@ class AnimalEscapeGame {
     }
   }
 
+  _drawStar(ctx, cx, cy, r, fill, stroke) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const ang = -Math.PI * 0.5 + i * Math.PI / 5;
+      const rad = (i % 2 === 0) ? r : r * 0.45;
+      const x = cx + Math.cos(ang) * rad, y = cy + Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill();
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke(); }
+  }
+
   _drawHUD(t) {
     const ctx = this.ctx;
     const W = this.W, H = this.H, topY = this.safeTop;
     const lvl = LEVELS[this.curLvlIdx];
     const prog = this.getProgress();
+    const parts = (lvl.title || ("第" + (this.curLvlIdx + 1) + "关")).split("·");
+    const lvlMain = (parts[0] || "").trim();
+    const lvlSub = ((parts[1] || "").trim()) + (lvl.ch ? (" · " + lvl.ch) : "");
 
-    // 顶部关卡切换木牌 + 进度胶囊 + 重玩/BGM 小钮
-    const prevR = { x: 10, y: topY, w: 30, h: 30 };
-    const titleR = { x: 44, y: topY, w: Math.min(168, W - 200), h: 30 };
-    const nextR = { x: titleR.x + titleR.w + 4, y: topY, w: 30, h: 30 };
-    const progR = { x: W - 114, y: topY, w: 104, h: 30 };
-    const restartR = { x: 10, y: topY + 36, w: 52, h: 32 };
-    const bgmR = { x: 68, y: topY + 36, w: 58, h: 32 };
-    const bgmSwR = { x: 132, y: topY + 36, w: 70, h: 32 };
-    const vibeR = { x: 208, y: topY + 36, w: 60, h: 32 };
+    // === 1. 顶部商业级清爽 HUD（左：设置+105关选关圆钮 | 中：双行木质大铭牌 | 右：动态进度仪表）===
+    const setR = { x: 10, y: topY, w: 36, h: 36 };
+    const mapR = { x: 52, y: topY, w: 36, h: 36 };
+    const progW = Math.min(110, Math.max(94, W * 0.27));
+    const progR = { x: W - progW - 10, y: topY, w: progW, h: 36 };
+    const titleX = mapR.x + mapR.w + 8;
+    const titleW = Math.max(106, progR.x - titleX - 8);
+    const titleR = { x: titleX, y: topY - 1, w: titleW, h: 38 };
 
-    this.uiRects.prevLvl = prevR;
-    this.uiRects.nextLvl = nextR;
-    this.uiRects.restart = restartR;
-    this.uiRects.bgmBtn = bgmR;
-    this.uiRects.bgmSwitchBtn = bgmSwR;
-    this.uiRects.vibeBtn = vibeR;
+    this.uiRects.btnSettings = setR;
+    this.uiRects.btnMap = mapR;
 
-    // 按钮绘制辅助
-    const drawWood = (r, txt, fs) => {
-      ctx.fillStyle = "#38241A"; rrect(ctx, r.x, r.y + 3, r.w, r.h, 10); ctx.fill();
+    const drawRoundBtn = (r, bgTop, bgBot, iconFn) => {
+      ctx.fillStyle = "#38241A"; rrect(ctx, r.x, r.y + 3, r.w, r.h, 12); ctx.fill();
       const g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
-      g.addColorStop(0, "#cf9559"); g.addColorStop(1, "#ad6f38");
-      ctx.fillStyle = g; rrect(ctx, r.x, r.y, r.w, r.h, 10); ctx.fill();
+      g.addColorStop(0, bgTop); g.addColorStop(1, bgBot);
+      ctx.fillStyle = g; rrect(ctx, r.x, r.y, r.w, r.h, 12); ctx.fill();
       ctx.strokeStyle = "#38241A"; ctx.lineWidth = 2.2; ctx.stroke();
-      ctx.fillStyle = "#fffaf0"; ctx.font = "bold " + fs + "px sans-serif";
-      ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(txt, r.x + r.w * 0.5, r.y + r.h * 0.5 + 1);
+      ctx.fillStyle = "rgba(255,255,255,0.35)"; rrect(ctx, r.x + 5, r.y + 3, r.w - 10, 5, 3); ctx.fill();
+      ctx.save();
+      ctx.translate(r.x + r.w * 0.5, r.y + r.h * 0.5);
+      iconFn(ctx);
+      ctx.restore();
     };
-    drawWood(prevR, "<", 14);
-    drawWood(titleR, lvl.title, 12);
-    drawWood(nextR, ">", 14);
 
-    // 进度胶囊
-    ctx.fillStyle = "rgba(56,36,26,0.84)"; rrect(ctx, progR.x, progR.y, progR.w, progR.h, 15); ctx.fill();
-    ctx.strokeStyle = "rgba(255,245,224,0.75)"; ctx.lineWidth = 2; ctx.stroke();
-    ctx.fillStyle = "#ffd166"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText("进度 " + prog.pct + "% · 剩" + prog.left, progR.x + progR.w * 0.5, progR.y + progR.h * 0.5);
+    // 设置圆钮（齿轮矢量）
+    drawRoundBtn(setR, "#7cd957", "#48a828", (c) => {
+      c.strokeStyle = "#fffaf0"; c.lineWidth = 2.6;
+      c.beginPath(); c.arc(0, 0, 5.5, 0, Math.PI * 2); c.stroke();
+      for (let i = 0; i < 6; i++) {
+        const a = i * Math.PI / 3;
+        c.beginPath();
+        c.moveTo(Math.cos(a) * 6.5, Math.sin(a) * 6.5);
+        c.lineTo(Math.cos(a) * 10, Math.sin(a) * 10);
+        c.stroke();
+      }
+    });
 
-    // 辅助小胶囊（重玩 / 音乐）
-    const drawMini = (r, txt) => {
-      ctx.fillStyle = "rgba(56,36,26,0.72)"; rrect(ctx, r.x, r.y, r.w, r.h, 12); ctx.fill();
-      ctx.strokeStyle = "rgba(255,245,224,0.6)"; ctx.lineWidth = 1.5; ctx.stroke();
-      ctx.fillStyle = "#fff8ee"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(txt, r.x + r.w * 0.5, r.y + r.h * 0.5);
-    };
-    drawMini(restartR, "重玩");
-    drawMini(bgmR, AUDIO.bgmOn ? "音乐开" : "音乐关");
-    drawMini(bgmSwR, AUDIO.getBgmLabel());
-    drawMini(vibeR, this.vibeOn ? "震动开" : "震动关");
+    // 105关选关圆钮（九宫格矢量）
+    drawRoundBtn(mapR, "#ffbf47", "#e58917", (c) => {
+      c.fillStyle = "#fffaf0";
+      for (let gy = -1; gy <= 1; gy++) {
+        for (let gx = -1; gx <= 1; gx++) {
+          rrect(c, gx * 6.5 - 2.2, gy * 6.5 - 2.2, 4.4, 4.4, 1.2);
+          c.fill();
+        }
+      }
+    });
 
-    // 连击胶囊
+    // 中央双行精致关卡铭牌
+    ctx.fillStyle = "#38241A"; rrect(ctx, titleR.x, titleR.y + 3.5, titleR.w, titleR.h, 13); ctx.fill();
+    const tg = ctx.createLinearGradient(0, titleR.y, 0, titleR.y + titleR.h);
+    tg.addColorStop(0, "#d89c5e"); tg.addColorStop(1, "#ad6d34");
+    ctx.fillStyle = tg; rrect(ctx, titleR.x, titleR.y, titleR.w, titleR.h, 13); ctx.fill();
+    ctx.strokeStyle = "#38241A"; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.28)"; rrect(ctx, titleR.x + 10, titleR.y + 3, titleR.w - 20, 5, 3); ctx.fill();
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = "#fffdf5"; ctx.font = "900 14px sans-serif";
+    ctx.fillText(lvlMain, titleR.x + titleR.w * 0.5, titleR.y + 13.5);
+    ctx.fillStyle = "#ffe9a8"; ctx.font = "bold 9.5px sans-serif";
+    ctx.fillText(lvlSub, titleR.x + titleR.w * 0.5, titleR.y + 28);
+
+    // 右侧动态进度条胶囊
+    ctx.fillStyle = "#38241A"; rrect(ctx, progR.x, progR.y + 3, progR.w, progR.h, 12); ctx.fill();
+    ctx.fillStyle = "rgba(56,36,26,0.92)"; rrect(ctx, progR.x, progR.y, progR.w, progR.h, 12); ctx.fill();
+    ctx.strokeStyle = "#ffe5a3"; ctx.lineWidth = 2; ctx.stroke();
+    const barX = progR.x + 8, barY = progR.y + 21, barW = progR.w - 16, barH = 8;
+    ctx.fillStyle = "rgba(255,255,255,0.18)"; rrect(ctx, barX, barY, barW, barH, 4); ctx.fill();
+    const fillW = Math.max(prog.pct > 0 ? 6 : 0, Math.round(barW * (prog.pct / 100)));
+    if (fillW > 0) {
+      const fg = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+      fg.addColorStop(0, "#7ee85a"); fg.addColorStop(1, "#ffd43b");
+      ctx.fillStyle = fg; rrect(ctx, barX, barY, fillW, barH, 4); ctx.fill();
+    }
+    ctx.fillStyle = "#fff8dc"; ctx.font = "bold 10.5px sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(prog.pct + "% · 剩" + prog.left + "只", progR.x + progR.w * 0.5, progR.y + 11.5);
+
+    // 连击胶囊（紧贴铭牌下方，居中醒目）
     if (this.combo >= 2) {
-      const cw = 98, ch = 28, cx = (W - cw) * 0.5, cy = topY + 74;
-      ctx.fillStyle = "#38241A"; rrect(ctx, cx, cy + 3, cw, ch, 10); ctx.fill();
+      const cw = 104, ch = 28, cx = (W - cw) * 0.5, cy = topY + 44;
+      ctx.fillStyle = "#38241A"; rrect(ctx, cx, cy + 3, cw, ch, 12); ctx.fill();
       const cg = ctx.createLinearGradient(0, cy, 0, cy + ch);
-      cg.addColorStop(0, "#ffe26a"); cg.addColorStop(1, "#f5b428");
-      ctx.fillStyle = cg; rrect(ctx, cx, cy, cw, ch, 10); ctx.fill();
+      cg.addColorStop(0, "#ffe46b"); cg.addColorStop(1, "#f5ab1f");
+      ctx.fillStyle = cg; rrect(ctx, cx, cy, cw, ch, 12); ctx.fill();
       ctx.strokeStyle = "#38241A"; ctx.lineWidth = 2.2; ctx.stroke();
-      ctx.font = "900 13px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.font = "900 13.5px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.strokeStyle = "#38241A"; ctx.lineWidth = 3.5; ctx.strokeText("连击 X" + this.combo, W * 0.5, cy + ch * 0.5 + 1);
       ctx.fillStyle = "#ffffff"; ctx.fillText("连击 X" + this.combo, W * 0.5, cy + ch * 0.5 + 1);
     }
 
-    // 节点夸奖飘字 (Good / Great / Excellent / Amazing / Unbelievable!)
+    // 惊叹夸奖飘字 (Amazing! / Unbelievable!!)
     if (this.praiseTimer > 0) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, this.praiseTimer * 2.5);
-      ctx.font = this.praiseMega ? "italic 900 30px sans-serif" : "italic 900 26px sans-serif";
+      ctx.font = this.praiseMega ? "italic 900 31px sans-serif" : "italic 900 26px sans-serif";
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.strokeStyle = "#38241A"; ctx.lineWidth = 5.5; ctx.strokeText(this.praiseText, W * 0.5, topY + 114);
-      ctx.fillStyle = this.praiseMega ? "#ff6bf5" : "#fff275"; ctx.fillText(this.praiseText, W * 0.5, topY + 114);
+      ctx.strokeStyle = "#38241A"; ctx.lineWidth = 5.5; ctx.strokeText(this.praiseText, W * 0.5, topY + 90);
+      ctx.fillStyle = this.praiseMega ? "#ff6bf5" : "#fff275"; ctx.fillText(this.praiseText, W * 0.5, topY + 90);
       ctx.restore();
     }
 
     // 道具提示横幅
     if (this.activeTool) {
       const txt = this.activeTool === "GRAB" ? "抓走模式：点任意小动物直接带走" : "翻转模式：点任意小动物 180度 掉头";
-      const bw = Math.min(W - 32, 248), bh = 28, bx = (W - bw) * 0.5, by = topY + 74;
-      ctx.fillStyle = "rgba(56,36,26,0.92)"; rrect(ctx, bx, by, bw, bh, 13); ctx.fill();
+      const bw = Math.min(W - 32, 248), bh = 28, bx = (W - bw) * 0.5, by = topY + 46;
+      ctx.fillStyle = "rgba(56,36,26,0.92)"; rrect(ctx, bx, by, bw, bh, 14); ctx.fill();
       ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 2; ctx.stroke();
-      ctx.fillStyle = "#ffd166"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillStyle = "#ffd166"; ctx.font = "bold 11.5px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(txt, W * 0.5, by + bh * 0.5);
     }
 
-    // 软提示（连撞3次才出现，不阻塞棋盘）
+    // 软提示
     if (this.toastTimer > 0) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, this.toastTimer * 2);
-      const tw = Math.min(W - 28, 256), th = 28, tx = (W - tw) * 0.5, ty = H - 108;
-      ctx.fillStyle = "rgba(56,36,26,0.9)"; rrect(ctx, tx, ty, tw, th, 14); ctx.fill();
-      ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 1.8; ctx.stroke();
-      ctx.fillStyle = "#fff8e6"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      const tw = Math.min(W - 24, 276), th = 30, tx = (W - tw) * 0.5, ty = H - 110;
+      ctx.fillStyle = "rgba(56,36,26,0.92)"; rrect(ctx, tx, ty, tw, th, 15); ctx.fill();
+      ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#fff8e6"; ctx.font = "bold 11.5px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(this.toastText, W * 0.5, ty + th * 0.5);
       ctx.restore();
     }
 
-    // 底部 4 个竞品风格天蓝色立体卡通道具按钮（纯矢量绘制，零 Emoji）
+    // === 2. 底部 4 个竞品风格天蓝色立体卡通道具按钮 ===
     const padX = 10, gap = 8, bh = 58, by = H - bh - 16;
     const bw = (W - padX * 2 - gap * 3) / 4;
     const props = [
@@ -926,11 +1092,8 @@ class AnimalEscapeGame {
       else { g.addColorStop(0, "#3ac0ff"); g.addColorStop(0.55, "#1698f5"); g.addColorStop(1, "#0c78db"); }
       ctx.fillStyle = g; rrect(ctx, rx, ry, bw, bh, 14); ctx.fill();
       ctx.strokeStyle = "#2b1a12"; ctx.lineWidth = 2.8; ctx.stroke();
-
-      // 顶部高光条
       ctx.fillStyle = "rgba(255,255,255,0.42)"; rrect(ctx, rx + 7, ry + 4, bw - 14, 7, 4); ctx.fill();
 
-      // 中央黄色粗描边矢量图标
       ctx.save();
       ctx.translate(0, -8);
       ctx.strokeStyle = "#2b1a12"; ctx.fillStyle = "#ffd43b"; ctx.lineWidth = 2.6; ctx.lineJoin = "round"; ctx.lineCap = "round";
@@ -951,12 +1114,10 @@ class AnimalEscapeGame {
       }
       ctx.restore();
 
-      // 粗白描边按钮文字
       ctx.font = "900 12px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.strokeStyle = "#2b1a12"; ctx.lineWidth = 3.2; ctx.strokeText(p.label, 0, 16);
       ctx.fillStyle = "#ffffff"; ctx.fillText(p.label, 0, 16);
 
-      // 右上角红色视频角标 / 绿色“免”角标
       const bdgX = bw * 0.5 - 4, bdgY = -bh * 0.5 + 3;
       ctx.beginPath(); ctx.arc(bdgX, bdgY, 10, 0, Math.PI * 2);
       ctx.fillStyle = p.ad ? "#e62e45" : "#38b030"; ctx.fill();
@@ -971,7 +1132,109 @@ class AnimalEscapeGame {
       ctx.restore();
     });
 
-    // 模拟激励视频弹窗
+    // === 3. 设置弹窗 ===
+    if (this.showSettings) {
+      ctx.fillStyle = "rgba(18,24,14,0.68)"; ctx.fillRect(0, 0, W, H);
+      const mw = Math.min(290, W - 36), mh = 266, mx = (W - mw) * 0.5, my = (H - mh) * 0.5;
+      this.uiRects.setPanel = { x: mx, y: my, w: mw, h: mh };
+      ctx.fillStyle = "#38241A"; rrect(ctx, mx, my + 5, mw, mh, 20); ctx.fill();
+      ctx.fillStyle = "#fffaf0"; rrect(ctx, mx, my, mw, mh, 20); ctx.fill();
+      ctx.strokeStyle = "#38241A"; ctx.lineWidth = 3; ctx.stroke();
+
+      ctx.fillStyle = "#38241A"; ctx.font = "900 17px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("游戏设置", W * 0.5, my + 28);
+
+      const closeR = { x: mx + mw - 38, y: my + 12, w: 28, h: 28 };
+      this.uiRects.setClose = closeR;
+      ctx.fillStyle = "#f2dec0"; rrect(ctx, closeR.x, closeR.y, closeR.w, closeR.h, 14); ctx.fill();
+      ctx.strokeStyle = "#38241A"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#38241A"; ctx.font = "900 14px sans-serif";
+      ctx.fillText("X", closeR.x + 14, closeR.y + 15);
+
+      const drawOptBtn = (key, y, label, valText, activeColor) => {
+        const r = { x: mx + 20, y: y, w: mw - 40, h: 42 };
+        this.uiRects[key] = r;
+        ctx.fillStyle = activeColor; rrect(ctx, r.x, r.y, r.w, r.h, 12); ctx.fill();
+        ctx.strokeStyle = "#38241A"; ctx.lineWidth = 2.2; ctx.stroke();
+        ctx.textAlign = "left"; ctx.fillStyle = "#38241A"; ctx.font = "bold 13px sans-serif";
+        ctx.fillText(label, r.x + 14, r.y + 22);
+        ctx.textAlign = "right"; ctx.fillStyle = "#38241A"; ctx.font = "900 13px sans-serif";
+        ctx.fillText(valText, r.x + r.w - 14, r.y + 22);
+      };
+      drawOptBtn("setBgm", my + 56, "背景音乐", AUDIO.bgmOn ? "已开启" : "已关闭", AUDIO.bgmOn ? "#d4f7b8" : "#eee7db");
+      drawOptBtn("setBgmStyle", my + 108, "曲风切换", AUDIO.getBgmLabel() + " >", "#fff0b3");
+      drawOptBtn("setVibe", my + 160, "触感震动", this.vibeOn ? "已开启" : "已关闭", this.vibeOn ? "#d4f7b8" : "#eee7db");
+      drawOptBtn("setRestart", my + 212, "重新开始本关", "重玩 >", "#ffd5c2");
+    }
+
+    // === 4. 105关选关冒险地图弹窗 ===
+    if (this.showLevelMap) {
+      ctx.fillStyle = "rgba(18,24,14,0.72)"; ctx.fillRect(0, 0, W, H);
+      const mw = Math.min(324, W - 24), mh = 376, mx = (W - mw) * 0.5, my = (H - mh) * 0.5;
+      this.uiRects.mapPanel = { x: mx, y: my, w: mw, h: mh };
+      ctx.fillStyle = "#38241A"; rrect(ctx, mx, my + 5, mw, mh, 20); ctx.fill();
+      ctx.fillStyle = "#fffaf0"; rrect(ctx, mx, my, mw, mh, 20); ctx.fill();
+      ctx.strokeStyle = "#38241A"; ctx.lineWidth = 3; ctx.stroke();
+
+      const totalPages = Math.ceil(LEVELS.length / 15);
+      const startIdx = this.mapPage * 15;
+      const endIdx = Math.min(LEVELS.length, startIdx + 15);
+      const chTitle = (LEVELS[startIdx] && LEVELS[startIdx].ch) ? LEVELS[startIdx].ch : "冒险关卡";
+
+      ctx.fillStyle = "#38241A"; ctx.font = "900 16px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("关卡地图 (" + this.clearedSet.size + "/" + LEVELS.length + ")", W * 0.5, my + 26);
+      ctx.fillStyle = "#9c6b3b"; ctx.font = "bold 11px sans-serif";
+      ctx.fillText("第 " + (startIdx + 1) + "-" + endIdx + " 关 · " + chTitle, W * 0.5, my + 46);
+
+      const closeR = { x: mx + mw - 38, y: my + 12, w: 28, h: 28 };
+      this.uiRects.mapClose = closeR;
+      ctx.fillStyle = "#f2dec0"; rrect(ctx, closeR.x, closeR.y, closeR.w, closeR.h, 14); ctx.fill();
+      ctx.strokeStyle = "#38241A"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#38241A"; ctx.font = "900 14px sans-serif";
+      ctx.fillText("X", closeR.x + 14, closeR.y + 15);
+
+      const cols = 3, rows = 5, pad = 16, gx = 8, gy = 8;
+      const cw = (mw - pad * 2 - gx * (cols - 1)) / cols;
+      const ch = 44;
+      this.uiRects.mapCells = [];
+      for (let i = 0; i < endIdx - startIdx; i++) {
+        const lvlIdx = startIdx + i;
+        const lvItem = LEVELS[lvlIdx];
+        const col = i % cols, row = Math.floor(i / cols);
+        const cx = mx + pad + col * (cw + gx);
+        const cy = my + 64 + row * (ch + gy);
+        const isCur = (lvlIdx === this.curLvlIdx);
+        const isClr = this.clearedSet.has(lvlIdx);
+        this.uiRects.mapCells.push({ x: cx, y: cy, w: cw, h: ch, idx: lvlIdx });
+
+        ctx.fillStyle = isCur ? "#ffd54f" : (isClr ? "#d8f5c4" : "#f5ebd8");
+        rrect(ctx, cx, cy, cw, ch, 10); ctx.fill();
+        ctx.strokeStyle = isCur ? "#d96b1f" : "#38241A"; ctx.lineWidth = isCur ? 2.6 : 1.8; ctx.stroke();
+
+        ctx.fillStyle = "#38241A"; ctx.font = "900 12px sans-serif"; ctx.textAlign = "center";
+        ctx.fillText("第" + (lvlIdx + 1) + "关", cx + cw * 0.5, cy + 16);
+        const shName = (lvItem.title.split("·")[1] || "").trim().slice(0, 4);
+        ctx.fillStyle = isClr ? "#2d7d22" : "#7a5c47"; ctx.font = "bold 9.5px sans-serif";
+        ctx.fillText(isClr ? ("已通 · " + shName) : shName, cx + cw * 0.5, cy + 32);
+      }
+
+      // 分页按钮
+      const prevP = { x: mx + 18, y: my + mh - 46, w: 86, h: 34 };
+      const nextP = { x: mx + mw - 104, y: my + mh - 46, w: 86, h: 34 };
+      this.uiRects.mapPrev = prevP; this.uiRects.mapNext = nextP;
+      const drawPg = (r, txt, dis) => {
+        ctx.fillStyle = dis ? "#e6dfd3" : "#ffa828"; rrect(ctx, r.x, r.y, r.w, r.h, 10); ctx.fill();
+        ctx.strokeStyle = "#38241A"; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = dis ? "#999" : "#2b1506"; ctx.font = "900 12px sans-serif"; ctx.textAlign = "center";
+        ctx.fillText(txt, r.x + r.w * 0.5, r.y + 18);
+      };
+      drawPg(prevP, "< 上一页", this.mapPage <= 0);
+      drawPg(nextP, "下一页 >", this.mapPage >= totalPages - 1);
+      ctx.fillStyle = "#5c4030"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText((this.mapPage + 1) + " / " + totalPages, W * 0.5, my + mh - 28);
+    }
+
+    // === 5. 模拟激励视频弹窗 ===
     if (this.mockAd) {
       ctx.fillStyle = "rgba(18,24,14,0.72)"; ctx.fillRect(0, 0, W, H);
       const mw = Math.min(280, W - 36), mh = 185, mx = (W - mw) * 0.5, my = (H - mh) * 0.5;
@@ -993,41 +1256,62 @@ class AnimalEscapeGame {
       ctx.fillText("跳过等待 · 立即领取", W * 0.5, skipR.y + 21);
     }
 
-    // 通关结算弹窗
+    // === 6. 三星通关庆祝弹窗 ===
     if (this.levelWon) {
-      ctx.fillStyle = "rgba(24,34,18,0.66)"; ctx.fillRect(0, 0, W, H);
-      const mw = Math.min(290, W - 36), mh = 210, mx = (W - mw) * 0.5, my = (H - mh) * 0.5;
-      ctx.fillStyle = "#38241A"; rrect(ctx, mx, my + 6, mw, mh, 20); ctx.fill();
-      ctx.fillStyle = "#fffaf0"; rrect(ctx, mx, my, mw, mh, 20); ctx.fill();
+      ctx.fillStyle = "rgba(24,34,18,0.68)"; ctx.fillRect(0, 0, W, H);
+      const mw = Math.min(300, W - 32), mh = 264, mx = (W - mw) * 0.5, my = (H - mh) * 0.5;
+      ctx.fillStyle = "#38241A"; rrect(ctx, mx, my + 6, mw, mh, 22); ctx.fill();
+      ctx.fillStyle = "#fffaf0"; rrect(ctx, mx, my, mw, mh, 22); ctx.fill();
       ctx.strokeStyle = "#38241A"; ctx.lineWidth = 3; ctx.stroke();
-      ctx.fillStyle = "#38241A"; ctx.font = "900 20px sans-serif"; ctx.textAlign = "center";
-      ctx.fillText(this.curLvlIdx === LEVELS.length - 1 ? "全 15 关通关大师！" : "通关成功！", W * 0.5, my + 38);
-      ctx.fillStyle = "#7a5c47"; ctx.font = "bold 12px sans-serif";
-      ctx.fillText(lvl.title + " · " + this.totalAnimals + " 只全部清空", W * 0.5, my + 66);
+
+      // 顶部三颗金色矢量星星
+      this._drawStar(ctx, W * 0.5 - 42, my + 24, 15, "#ffd43b", "#38241A");
+      this._drawStar(ctx, W * 0.5,      my + 16, 20, "#ffe066", "#38241A");
+      this._drawStar(ctx, W * 0.5 + 42, my + 24, 15, "#ffd43b", "#38241A");
+
+      ctx.fillStyle = "#38241A"; ctx.font = "900 20px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(this.curLvlIdx === LEVELS.length - 1 ? "全 105 关通关大师！" : "通关成功！", W * 0.5, my + 58);
+      ctx.fillStyle = "#7a5c47"; ctx.font = "bold 11.5px sans-serif";
+      ctx.fillText(lvl.title + " · 累计通关 " + this.clearedSet.size + "/" + LEVELS.length + " 关", W * 0.5, my + 82);
 
       // 统计条
-      ctx.fillStyle = "#f5ebd8"; rrect(ctx, mx + 18, my + 84, mw - 36, 48, 12); ctx.fill();
+      ctx.fillStyle = "#f5ebd8"; rrect(ctx, mx + 18, my + 100, mw - 36, 48, 12); ctx.fill();
       ctx.fillStyle = "#d96b1f"; ctx.font = "900 15px sans-serif";
-      ctx.fillText(String(this.moves), mx + mw * 0.22, my + 103);
-      ctx.fillText("x" + Math.max(1, this.maxCombo), mx + mw * 0.50, my + 103);
-      ctx.fillText(this.adsWatched + "次", mx + mw * 0.78, my + 103);
+      ctx.fillText(String(this.moves), mx + mw * 0.22, my + 119);
+      ctx.fillText("x" + Math.max(1, this.maxCombo), mx + mw * 0.50, my + 119);
+      ctx.fillText(this.adsWatched + "次", mx + mw * 0.78, my + 119);
       ctx.fillStyle = "#5c4030"; ctx.font = "bold 11px sans-serif";
-      ctx.fillText("点击", mx + mw * 0.22, my + 122);
-      ctx.fillText("最高连击", mx + mw * 0.50, my + 122);
-      ctx.fillText("触发广告", mx + mw * 0.78, my + 122);
+      ctx.fillText("总点击", mx + mw * 0.22, my + 138);
+      ctx.fillText("最高连击", mx + mw * 0.50, my + 138);
+      ctx.fillText("激励道具", mx + mw * 0.78, my + 138);
 
-      const repR = { x: mx + 18, y: my + 148, w: (mw - 46) * 0.5, h: 42 };
-      const nxtR = { x: repR.x + repR.w + 10, y: my + 148, w: (mw - 46) * 0.5, h: 42 };
-      this.uiRects.winReplay = repR; this.uiRects.winNext = nxtR;
+      // 主按钮：下一关
+      const nxtR = { x: mx + 18, y: my + 160, w: mw - 36, h: 44 };
+      this.uiRects.winNext = nxtR;
+      const ng = ctx.createLinearGradient(0, nxtR.y, 0, nxtR.y + nxtR.h);
+      ng.addColorStop(0, "#7ee85a"); ng.addColorStop(1, "#3ea825");
+      ctx.fillStyle = ng; rrect(ctx, nxtR.x, nxtR.y, nxtR.w, nxtR.h, 13); ctx.fill();
+      ctx.strokeStyle = "#38241A"; ctx.lineWidth = 2.6; ctx.stroke();
+      ctx.fillStyle = "#ffffff"; ctx.font = "900 15px sans-serif";
+      ctx.strokeStyle = "#224d14"; ctx.lineWidth = 3;
+      const nxtTxt = this.curLvlIdx === LEVELS.length - 1 ? "重玩第 1 关" : ("下一关 · 第" + (this.curLvlIdx + 2) + "关");
+      ctx.strokeText(nxtTxt, nxtR.x + nxtR.w * 0.5, nxtR.y + 23);
+      ctx.fillText(nxtTxt, nxtR.x + nxtR.w * 0.5, nxtR.y + 23);
 
-      ctx.fillStyle = "#eef4e8"; rrect(ctx, repR.x, repR.y, repR.w, repR.h, 12); ctx.fill();
-      ctx.strokeStyle = "#38241A"; ctx.lineWidth = 2.4; ctx.stroke();
-      ctx.fillStyle = "#38241A"; ctx.font = "900 13px sans-serif"; ctx.fillText("再玩一次", repR.x + repR.w * 0.5, repR.y + 22);
+      // 次按钮：重玩 / 炫耀战绩
+      const repR = { x: mx + 18, y: my + 212, w: (mw - 46) * 0.5, h: 38 };
+      const shrR = { x: repR.x + repR.w + 10, y: my + 212, w: (mw - 46) * 0.5, h: 38 };
+      this.uiRects.winReplay = repR; this.uiRects.winShare = shrR;
 
-      ctx.fillStyle = "#ffa828"; rrect(ctx, nxtR.x, nxtR.y, nxtR.w, nxtR.h, 12); ctx.fill();
-      ctx.strokeStyle = "#38241A"; ctx.lineWidth = 2.4; ctx.stroke();
-      ctx.fillStyle = "#2b1506"; ctx.font = "900 13px sans-serif";
-      ctx.fillText(this.curLvlIdx === LEVELS.length - 1 ? "重玩第1关" : "下一关", nxtR.x + nxtR.w * 0.5, nxtR.y + 22);
+      ctx.fillStyle = "#eef4e8"; rrect(ctx, repR.x, repR.y, repR.w, repR.h, 11); ctx.fill();
+      ctx.strokeStyle = "#38241A"; ctx.lineWidth = 2.2; ctx.stroke();
+      ctx.fillStyle = "#38241A"; ctx.font = "900 12.5px sans-serif";
+      ctx.fillText("再玩一次", repR.x + repR.w * 0.5, repR.y + 20);
+
+      ctx.fillStyle = "#ffe066"; rrect(ctx, shrR.x, shrR.y, shrR.w, shrR.h, 11); ctx.fill();
+      ctx.strokeStyle = "#38241A"; ctx.lineWidth = 2.2; ctx.stroke();
+      ctx.fillStyle = "#38241A"; ctx.font = "900 12.5px sans-serif";
+      ctx.fillText("炫耀战绩", shrR.x + shrR.w * 0.5, shrR.y + 20);
     }
   }
 
