@@ -297,12 +297,77 @@ class AnimalEscapeGame {
     return null;
   }
 
+  findBestKnot() {
+    const active = this.animals.filter(a => a.state !== "GONE" && a.state !== "RUN" && a.state !== "GRAB");
+    if (!active.length) return null;
+    // Prefer an existing tagged knot if present, otherwise pick the pet whose removal unlocks the most clear exits
+    let best = active.find(a => a.isKnot) || active[0];
+    let bestScore = -1;
+    for (const cand of active) {
+      const oldState = cand.state;
+      cand.state = "GONE";
+      let unlocked = 0;
+      for (const o of active) {
+        if (o.id !== cand.id && !this.findBlocker(o)) unlocked++;
+      }
+      cand.state = oldState;
+      const bonus = cand.isKnot ? 0.5 : 0;
+      if (unlocked + bonus > bestScore) {
+        bestScore = unlocked + bonus;
+        best = cand;
+      }
+    }
+    return best;
+  }
+
+  autoResolveEndgameSoftlock(active) {
+    // Only protect final wrap-up (<=5 pets) so 95%-99% never feels broken; 78%-85% monetization lock stays intact!
+    if (active.length > 5 || active.length === 0) return false;
+    // First try flipping 1 pet along its own axis to an open lane
+    for (const a of active) {
+      const origDir = a.dir;
+      const oppDir = DIRS[origDir].flip;
+      a.dir = oppDir;
+      if (!this.findBlocker(a)) {
+        a.state = "FLIP"; a.st = 0;
+        a.flipStartAng = a.ang;
+        a.flipEndAng = DIRS[oppDir].ang;
+        this.deadlockedNow = false; this.deadlockBonks = 0; this.nudgeActive = false;
+        this.spawnPop(a.x, a.y - 18, "自动让路!", "#9be564");
+        return true;
+      }
+      a.dir = origDir;
+    }
+    // Fallback: pick outermost pet and re-orient to any clear direction (flipping axis cleanly if needed)
+    let outer = active[0], maxDist = -1;
+    for (const a of active) {
+      const d = Math.hypot(a.x - this.W * 0.5, a.y - this.H * 0.45);
+      if (d > maxDist) { maxDist = d; outer = a; }
+    }
+    const origDir = outer.dir;
+    for (let dIdx = 0; dIdx < 4; dIdx++) {
+      outer.dir = dIdx;
+      if (!this.findBlocker(outer)) {
+        outer.axis = (dIdx <= 1) ? "U" : "V";
+        outer.state = "FLIP"; outer.st = 0;
+        outer.flipStartAng = outer.ang;
+        outer.flipEndAng = DIRS[dIdx].ang;
+        this.deadlockedNow = false; this.deadlockBonks = 0; this.nudgeActive = false;
+        this.spawnPop(outer.x, outer.y - 18, "自动让路!", "#9be564");
+        return true;
+      }
+    }
+    outer.dir = origDir;
+    return false;
+  }
+
   checkDeadlockState() {
     if (this.levelWon || this.isDealing) return;
     const active = this.animals.filter(a => a.state !== "GONE" && a.state !== "RUN" && a.state !== "GRAB");
     if (!active.length) return;
     const clearOnes = active.filter(a => !this.findBlocker(a));
     if (clearOnes.length === 0) {
+      if (active.length <= 5 && this.autoResolveEndgameSoftlock(active)) return;
       this.deadlockedNow = true;
     } else {
       this.deadlockedNow = false;
@@ -312,7 +377,7 @@ class AnimalEscapeGame {
   }
 
   highlightKeyKnot() {
-    const k = this.animals.find(a => a.isKnot && a.state !== "GONE" && a.state !== "RUN" && a.state !== "GRAB");
+    const k = this.findBestKnot();
     if (k) this.hintId = k.id;
   }
 
@@ -346,7 +411,7 @@ class AnimalEscapeGame {
       if (!cands.length) break;
       const pick = cands[Math.floor(Math.random() * cands.length)];
       const blocked = pick.cdirs.filter(dr => !rayClear(pick.a, dr, origOcc));
-      const chosen = (blocked.length && Math.random() < 0.70)
+      const chosen = (blocked.length && Math.random() < 0.42)
         ? blocked[Math.floor(Math.random() * blocked.length)]
         : pick.cdirs[Math.floor(Math.random() * pick.cdirs.length)];
       pick.a.dir = chosen;
@@ -448,23 +513,32 @@ class AnimalEscapeGame {
           this.deadlockedNow = true;
           this.nudgeActive = true;
           this.highlightKeyKnot();
-          this.showToast("当前都被挡住啦，试试抓走或翻转一只！");
-          AUDIO.playClick();
+          this.showToast("已标出关键卡点，用【抓走】或【翻转】它即可破局！");
+          AUDIO.playHint();
         }
         return;
       }
 
-      // 5. 棋盘动物点击判定
-      let hit = null, bestD = 999;
+      // 5. 棋盘动物点击判定（放大手机容错热区，重叠时优先命中无阻挡可逃脱动物）
+      const cands = [];
       for (const a of this.animals) {
         if (a.state !== "IDLE" && a.state !== "BONK" && a.state !== "SHOCKED") continue;
         const dx = px - a.x, dy = py - a.y;
         const ca = Math.cos(-a.ang), sa = Math.sin(-a.ang);
         const lx = dx * ca - dy * sa;
         const ly = dx * sa + dy * ca;
-        if (Math.abs(lx) <= this.cellStep * 1.08 && Math.abs(ly) <= this.cellStep * 0.68) {
-          const d = Math.hypot(lx * 0.65, ly);
-          if (d < bestD) { bestD = d; hit = a; }
+        if (Math.abs(lx) <= this.cellStep * 1.28 && Math.abs(ly) <= this.cellStep * 0.86) {
+          cands.push({ a, d: Math.hypot(lx * 0.65, ly) });
+        }
+      }
+      cands.sort((x, y) => x.d - y.d);
+      let hit = null;
+      if (cands.length) {
+        if (!this.activeTool) {
+          const clearCand = cands.find(c => !this.findBlocker(c.a));
+          hit = clearCand ? clearCand.a : cands[0].a;
+        } else {
+          hit = cands[0].a;
         }
       }
       if (!hit) return;
@@ -488,9 +562,23 @@ class AnimalEscapeGame {
         hit.dir = DIRS[hit.dir].flip;
         hit.flipEndAng = hit.flipStartAng + Math.PI;
         this.activeTool = null; this.deadlockedNow = false; this.deadlockBonks = 0; this.nudgeActive = false;
+        // Ensure 1-ad FLIP always opens at least one clear path if board would still be deadlocked
+        const activeAfter = this.animals.filter(a => a.state !== "GONE" && a.state !== "RUN" && a.state !== "GRAB");
+        if (!activeAfter.some(a => !this.findBlocker(a))) {
+          for (const o of activeAfter) {
+            if (o.id === hit.id) continue;
+            const od = o.dir;
+            o.dir = DIRS[od].flip;
+            if (!this.findBlocker(o)) {
+              o.state = "FLIP"; o.st = 0; o.flipStartAng = o.ang; o.flipEndAng = o.ang + Math.PI;
+              break;
+            }
+            o.dir = od;
+          }
+        }
         this.vibrate("medium");
         AUDIO.playClick();
-        this.spawnPop(hit.x, hit.y - 18, "掉头!", "#9be564");
+        this.spawnPop(hit.x, hit.y - 18, "掉头破局!", "#9be564");
         setTimeout(() => this.checkDeadlockState(), 360);
         return;
       }
@@ -722,10 +810,10 @@ class AnimalEscapeGame {
     const titleR = { x: 44, y: topY, w: Math.min(168, W - 200), h: 30 };
     const nextR = { x: titleR.x + titleR.w + 4, y: topY, w: 30, h: 30 };
     const progR = { x: W - 114, y: topY, w: 104, h: 30 };
-    const restartR = { x: 10, y: topY + 36, w: 42, h: 24 };
-    const bgmR = { x: 56, y: topY + 36, w: 44, h: 24 };
-    const bgmSwR = { x: 104, y: topY + 36, w: 58, h: 24 };
-    const vibeR = { x: 166, y: topY + 36, w: 48, h: 24 };
+    const restartR = { x: 10, y: topY + 36, w: 52, h: 32 };
+    const bgmR = { x: 68, y: topY + 36, w: 58, h: 32 };
+    const bgmSwR = { x: 132, y: topY + 36, w: 70, h: 32 };
+    const vibeR = { x: 208, y: topY + 36, w: 60, h: 32 };
 
     this.uiRects.prevLvl = prevR;
     this.uiRects.nextLvl = nextR;
@@ -759,7 +847,7 @@ class AnimalEscapeGame {
     const drawMini = (r, txt) => {
       ctx.fillStyle = "rgba(56,36,26,0.72)"; rrect(ctx, r.x, r.y, r.w, r.h, 12); ctx.fill();
       ctx.strokeStyle = "rgba(255,245,224,0.6)"; ctx.lineWidth = 1.5; ctx.stroke();
-      ctx.fillStyle = "#fff8ee"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillStyle = "#fff8ee"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(txt, r.x + r.w * 0.5, r.y + r.h * 0.5);
     };
     drawMini(restartR, "重玩");
@@ -769,7 +857,7 @@ class AnimalEscapeGame {
 
     // 连击胶囊
     if (this.combo >= 2) {
-      const cw = 96, ch = 26, cx = (W - cw) * 0.5, cy = topY + 36;
+      const cw = 98, ch = 28, cx = (W - cw) * 0.5, cy = topY + 74;
       ctx.fillStyle = "#38241A"; rrect(ctx, cx, cy + 3, cw, ch, 10); ctx.fill();
       const cg = ctx.createLinearGradient(0, cy, 0, cy + ch);
       cg.addColorStop(0, "#ffe26a"); cg.addColorStop(1, "#f5b428");
@@ -786,15 +874,15 @@ class AnimalEscapeGame {
       ctx.globalAlpha = Math.min(1, this.praiseTimer * 2.5);
       ctx.font = this.praiseMega ? "italic 900 30px sans-serif" : "italic 900 26px sans-serif";
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.strokeStyle = "#38241A"; ctx.lineWidth = 5.5; ctx.strokeText(this.praiseText, W * 0.5, topY + 86);
-      ctx.fillStyle = this.praiseMega ? "#ff6bf5" : "#fff275"; ctx.fillText(this.praiseText, W * 0.5, topY + 86);
+      ctx.strokeStyle = "#38241A"; ctx.lineWidth = 5.5; ctx.strokeText(this.praiseText, W * 0.5, topY + 114);
+      ctx.fillStyle = this.praiseMega ? "#ff6bf5" : "#fff275"; ctx.fillText(this.praiseText, W * 0.5, topY + 114);
       ctx.restore();
     }
 
     // 道具提示横幅
     if (this.activeTool) {
       const txt = this.activeTool === "GRAB" ? "抓走模式：点任意小动物直接带走" : "翻转模式：点任意小动物 180度 掉头";
-      const bw = Math.min(W - 32, 240), bh = 26, bx = (W - bw) * 0.5, by = topY + 68;
+      const bw = Math.min(W - 32, 248), bh = 28, bx = (W - bw) * 0.5, by = topY + 74;
       ctx.fillStyle = "rgba(56,36,26,0.92)"; rrect(ctx, bx, by, bw, bh, 13); ctx.fill();
       ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 2; ctx.stroke();
       ctx.fillStyle = "#ffd166"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
