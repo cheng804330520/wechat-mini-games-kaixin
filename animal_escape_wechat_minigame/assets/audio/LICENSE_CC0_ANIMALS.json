@@ -1,0 +1,138 @@
+[
+  {
+    "author": "gibarroule",
+    "file": "animals/pig_pink.wav",
+    "license": "CC0 1.0",
+    "notes": "原页面标题 Big pig loud oink；原文件 WAV，ffprobe 实测 36.923s / 28471298 bytes，格式 wav，未裁剪未转码。已替换 Freesound HQ 预览 mp3。",
+    "role": "粉小猪逃跑叫声",
+    "source_url": "https://freesound.org/people/gibarroule/sounds/365135/"
+  },
+  {
+    "author": "Breviceps",
+    "file": "animals/cat_orange.wav",
+    "license": "CC0 1.0",
+    "notes": "原页面标题 Cute Kitten Meow；原文件 WAV，ffprobe 实测 0.604s / 106656 bytes，格式 wav，未裁剪未转码。已替换 Freesound HQ 预览 mp3。",
+    "role": "胖橘猫逃跑叫声",
+    "source_url": "https://freesound.org/people/Breviceps/sounds/448084/"
+  },
+  {
+    "author": "spurioustransients",
+    "file": "animals/cow_milk.wav",
+    "license": "CC0 1.0",
+    "notes": "原页面标题 Cow moo #8；原文件 WAV，ffprobe 实测 10.822s / 1909052 bytes，格式 wav，未裁剪未转码。已替换 Freesound HQ 预览 mp3。",
+    "role": "黑白奶牛逃跑叫声",
+    "source_url": "https://freesound.org/people/spurioustransients/sounds/513565/"
+  },
+  {
+    "author": "TheKingOfGeeks360",
+    "file": "animals/sheep_white.wav",
+    "license": "CC0 1.0",
+    "notes": "原页面标题 Sheep - Bleat; Medium Perspective, Take 2；原文件 WAV，ffprobe 实测 0.940s / 180524 bytes，格式 wav，未裁剪未转码。已替换 Freesound HQ 预览 mp3。",
+    "role": "白绵羊逃跑叫声",
+    "source_url": "https://freesound.org/people/TheKingOfGeeks360/sounds/844560/"
+  },
+  {
+    "author": "TheKingOfGeeks360",
+    "file": "animals/corgi_gold.wav",
+    "license": "CC0 1.0",
+    "notes": "原页面标题 Dogs - Pomeranian Barking, Hiss, and Whimper（标题为博美犬，非柯基；属小型犬叫声）；原文件 WAV，ffprobe 实测 8.475s / 1495118 bytes，格式 wav，未裁剪未转码。已替换 Freesound HQ 预览 mp3。",
+    "role": "柯基犬逃跑叫声",
+    "source_url": "https://freesound.org/people/TheKingOfGeeks360/sounds/788960/"
+  },
+  {
+    "author": "RICHERlandTV",
+    "file": "animals/capybara_zen.mp3",
+    "license": "CC0 1.0",
+    "notes": "原页面标题 Guineapig（豚鼠系代卡皮巴拉）；原文件 MP3，ffprobe 实测 1.549s / 64782 bytes，格式 mp3，未裁剪未转码。已替换 Freesound HQ 预览 mp3。",
+    "role": "卡皮巴拉逃跑叫声",
+    "source_url": "https://freesound.org/people/RICHERlandTV/sounds/435748/"
+  },
+  {
+    "author": "Breviceps",
+    "file": "animals/bunny_pink.wav",
+    "license": "CC0 1.0",
+    "notes": "原页面标题 Penguin Squeak（标题为企鹅吱叫，属软萌高音短唧）；原文件 WAV，ffprobe 实测 0.600s / 105884 bytes，格式 wav，未裁剪未转码。已替换 Freesound HQ 预览 mp3。",
+    "role": "粉白小兔逃跑叫声",
+    "source_url": "https://freesound.org/people/Breviceps/sounds/705839/"
+  },
+  {
+    "author": "Breviceps",
+    "file": "animals/mouse_gray.wav",
+    "license": "CC0 1.0",
+    "notes": "原页面标题 Squeaky Toy #1；原文件 WAV，ffprobe 实测 0.446s / 157524 bytes，格式 wav，未裁剪未转码。已替换 Freesound HQ 预览 mp3。",
+    "role": "灰小胖鼠逃跑叫声",
+    "source_url": "https://freesound.org/people/Breviceps/sounds/468443/"
+  },
+  {
+    "author": "SoundsLikeYukon",
+    "file": "animals/fox_orange.wav",
+    "license": "CC0 1.0",
+    "notes": "原页面标题 Fox barking in Riverdale（包内精选单条；70.2s 野外实录，后续需精裁）；原文件 WAV，ffprobe 实测 70.224s / 24775488 bytes，格式 wav，未裁剪未转码。已替换 Freesound HQ 预览 mp3。",
+    "role": "小狐狸逃跑叫声",
+    "source_url": "https://freesound.org/people/SoundsLikeYukon/sounds/865257/"
+  },
+  {
+    "author": "NoisyRedFox",
+    "file": "fx/fx_tap_drop.ogg",
+    "license": "CC0 1.0",
+    "notes": "原页面标题 WaterDrop；原文件 OGG，ffprobe 实测 0.212s / 7465 bytes，格式 ogg，未裁剪未转码。已替换 Freesound HQ 预览 mp3。",
+    "role": "点击/逃跑脆音",
+    "source_url": "https://freesound.org/people/NoisyRedFox/sounds/868240/"
+  },
+  {
+    "author": "reelworldstudio",
+    "file": "fx/fx_bonk_boing.wav",
+    "license": "CC0 1.0",
+    "notes": "原页面标题 Cartoon Boing.wav；原文件 WAV，ffprobe 实测 2.252s / 3460748 bytes，格式 wav，未裁剪未转码。已替换 Freesound HQ 预览 mp3。",
+    "role": "撞停搞笑音",
+    "source_url": "https://freesound.org/people/reelworldstudio/sounds/161122/"
+  },
+  {
+    "author": "Qvantor",
+    "file": "fx/fx_chime.wav",
+    "license": "CC0 1.0",
+    "notes": "原页面标题 Music Box Chime（包内精选单条）；原文件 WAV，ffprobe 实测 2.912s / 838836 bytes，格式 wav，未裁剪未转码。已替换 Freesound HQ 预览 mp3。",
+    "role": "连击和弦 / 通关音",
+    "source_url": "https://freesound.org/people/Qvantor/sounds/879799/"
+  },
+  {
+    "file": "fx/ui_pack/click1.wav",
+    "role": "UI 按钮点击音 1",
+    "source_url": "https://github.com/Calinou/kenney-ui-audio",
+    "author": "Kenney Vleugels (Kenney)",
+    "license": "CC0 1.0",
+    "notes": "Kenney UI Audio 包原文件 WAV，ffprobe 实测 0.103s / 18254 bytes，未裁剪未转码。仓库 LICENSE.txt 注明 CC0 1.0。"
+  },
+  {
+    "file": "fx/ui_pack/click2.wav",
+    "role": "UI 按钮点击音 2",
+    "source_url": "https://github.com/Calinou/kenney-ui-audio",
+    "author": "Kenney Vleugels (Kenney)",
+    "license": "CC0 1.0",
+    "notes": "Kenney UI Audio 包原文件 WAV，ffprobe 实测 0.057s / 10062 bytes，未裁剪未转码。仓库 LICENSE.txt 注明 CC0 1.0。"
+  },
+  {
+    "file": "fx/ui_pack/mouseclick1.wav",
+    "role": "UI 鼠标点击音",
+    "source_url": "https://github.com/Calinou/kenney-ui-audio",
+    "author": "Kenney Vleugels (Kenney)",
+    "license": "CC0 1.0",
+    "notes": "Kenney UI Audio 包原文件 WAV，ffprobe 实测 0.077s / 13646 bytes，未裁剪未转码。仓库 LICENSE.txt 注明 CC0 1.0。"
+  },
+  {
+    "file": "fx/ui_pack/switch1.wav",
+    "role": "UI 开关切换音",
+    "source_url": "https://github.com/Calinou/kenney-ui-audio",
+    "author": "Kenney Vleugels (Kenney)",
+    "license": "CC0 1.0",
+    "notes": "Kenney UI Audio 包原文件 WAV，ffprobe 实测 0.324s / 57166 bytes，未裁剪未转码。仓库 LICENSE.txt 注明 CC0 1.0。"
+  },
+  {
+    "file": "fx/ui_pack/rollover1.wav",
+    "role": "UI 悬停滑过音",
+    "source_url": "https://github.com/Calinou/kenney-ui-audio",
+    "author": "Kenney Vleugels (Kenney)",
+    "license": "CC0 1.0",
+    "notes": "Kenney UI Audio 包原文件 WAV，ffprobe 实测 0.237s / 41806 bytes，未裁剪未转码。仓库 LICENSE.txt 注明 CC0 1.0。"
+  }
+]

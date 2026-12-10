@@ -1,0 +1,29 @@
+{
+  "name": "match3_combo_bundle",
+  "note": "Three free match-3 sampler packs, combined as downloaded. NOT CC0 - royalty-free for commercial game use, no attribution required, do NOT resell or redistribute the sounds as a sound pack/library.",
+  "packs": [
+    {
+      "name": "Sonneblom Match-3 & Puzzle SFX Free Sampler",
+      "sounds": 12,
+      "source": "https://sonneblomstudio.itch.io/match3-puzzle-sfx-sampler-free",
+      "license": "100% royalty-free, commercial use, no attribution required, no resale/redistribution as a sound pack or library",
+      "combo_ladder": "Combo_Marimba_01 / 04 / 08 - rising marimba steps, play _01 for first match in a chain, higher numbers for later matches"
+    },
+    {
+      "name": "REEBOO Casual & Puzzle Game SFX Free Sample",
+      "sounds": 27,
+      "source": "https://reeboolabs.itch.io/casual-puzzle-sfx-free-sample",
+      "license": "Royalty-free for commercial and non-commercial games/apps, unlimited projects, no attribution required, no reselling/redistributing sounds as-is",
+      "combo_ladder": "combo_bell_01 / 02 / 03 - bell combo ladder steps 1-3"
+    },
+    {
+      "name": "Anipixels Crisp Puzzle Free Sampler",
+      "sounds": 20,
+      "source": "https://anipixels.itch.io/crisp-puzzle-free",
+      "license": "Free for commercial use, no credit needed, do not resell or reupload the sounds",
+      "combo_ladder": "combo_bell_03, combo_kalimba_05 - combo ladder samples"
+    }
+  ],
+  "how_to_use_combo": "For a Happy Match / 开心消消乐 style chain: play the combo ladder step matching the chain count (1st match = step 01, 2nd = step 02, etc). Sonneblom full pack has 6 sets x 8 steps; the free sampler only has marimba steps 01/04/08, so use 01->04->08 as low/mid/high, or use REEBOO bell 01->02->03 for a 3-step chain. Match_3/4/5 files are the base match sound, combo files are the rising overlay.",
+  "total_audio_files": "12+27+20 = 59 sounds, each in WAV and OGG (118 audio files)"
+}

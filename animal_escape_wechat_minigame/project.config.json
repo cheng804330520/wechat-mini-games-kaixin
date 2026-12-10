@@ -1,0 +1,28 @@
+{
+  "description": "萌宠大逃脱 - 微信小游戏 15 关真机实测包",
+  "packOptions": {
+    "ignore": [
+      {
+        "type": "file",
+        "value": "PROJECT_HANDOFF.md"
+      }
+    ]
+  },
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "minified": true,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
+  },
+  "compileType": "game",
+  "libVersion": "3.4.0",
+  "appid": "touristappid",
+  "projectname": "animal-escape-minigame",
+  "condition": {}
+}
