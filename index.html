@@ -62,10 +62,60 @@
       canvas.style.width = winW + "px";
       canvas.style.height = winH + "px";
 
-      // 轻量级微信小游戏浏览器适配层
+      // 轻量级微信小游戏浏览器适配层（v9.1：支持离屏画布、1.5x DPR 限流标记、WebAudio 音效内存缓存）
+      let mainCanvasClaimed = false;
+      const AudioCtxCtor = window.AudioContext || window.webkitAudioContext;
+      let sharedAudioCtx = null;
+      const sfxBufferCache = Object.create(null);
+
+      function getSharedAudioCtx() {
+        if (!AudioCtxCtor) return null;
+        if (!sharedAudioCtx) {
+          try { sharedAudioCtx = new AudioCtxCtor(); } catch (e) { return null; }
+        }
+        if (sharedAudioCtx.state === "suspended") {
+          try { sharedAudioCtx.resume(); } catch (e) {}
+        }
+        return sharedAudioCtx;
+      }
+
+      function loadSfxBuffer(src) {
+        if (!src) return Promise.resolve(null);
+        if (sfxBufferCache[src]) return sfxBufferCache[src];
+        const actx = getSharedAudioCtx();
+        if (!actx) return Promise.resolve(null);
+        sfxBufferCache[src] = fetch(src)
+          .then(function (r) {
+            if (!r.ok) throw new Error("SFX HTTP " + r.status);
+            return r.arrayBuffer();
+          })
+          .then(function (ab) {
+            return new Promise(function (resolve, reject) {
+              const p = actx.decodeAudioData(ab, resolve, reject);
+              if (p && p.then) p.then(resolve, reject);
+            });
+          })
+          .catch(function () {
+            delete sfxBufferCache[src];
+            return null;
+          });
+        return sfxBufferCache[src];
+      }
+
+      function unlockAudioOnce() {
+        getSharedAudioCtx();
+      }
+      window.addEventListener("pointerdown", unlockAudioOnce, { passive: true });
+      window.addEventListener("touchstart", unlockAudioOnce, { passive: true });
+
       window.wx = {
+        __isWebShim: true,
         createCanvas: function () {
-          return canvas;
+          if (!mainCanvasClaimed) {
+            mainCanvasClaimed = true;
+            return canvas;
+          }
+          return document.createElement("canvas");
         },
         createImage: function () {
           return new Image();
@@ -130,34 +180,102 @@
         createInnerAudioContext: function () {
           const audio = new Audio();
           audio.preload = "auto";
+          let _src = "";
+          let _loop = false;
+          let _volume = 1.0;
           let _playbackRate = 1.0;
+          let _isBgm = false;
+          let _activeSource = null;
+          let _playToken = 0;
+
+          function stopWebAudio() {
+            _playToken++;
+            if (_activeSource) {
+              try { _activeSource.stop(0); } catch (e) {}
+              try { _activeSource.disconnect(); } catch (e) {}
+              _activeSource = null;
+            }
+          }
+
           return {
-            get src() { return audio.src; },
-            set src(v) { audio.src = v; },
-            get loop() { return audio.loop; },
-            set loop(v) { audio.loop = !!v; },
-            get volume() { return audio.volume; },
-            set volume(v) { audio.volume = Math.max(0, Math.min(1, v)); },
+            get src() { return _src; },
+            set src(v) {
+              _src = v || "";
+              _isBgm = _src.indexOf("/bgm/") >= 0;
+              if (_isBgm || !AudioCtxCtor) {
+                audio.src = _src;
+              } else if (_src) {
+                loadSfxBuffer(_src);
+              }
+            },
+            get loop() { return _loop; },
+            set loop(v) {
+              _loop = !!v;
+              audio.loop = _loop;
+            },
+            get volume() { return _volume; },
+            set volume(v) {
+              _volume = Math.max(0, Math.min(1, v));
+              audio.volume = _volume;
+            },
             get playbackRate() { return _playbackRate; },
             set playbackRate(v) {
               _playbackRate = v;
               try { audio.playbackRate = v; } catch (e) {}
             },
             play: function () {
-              try {
-                audio.playbackRate = _playbackRate;
-                const p = audio.play();
-                if (p && p.catch) p.catch(function () {});
-              } catch (e) {}
+              if (_isBgm || !AudioCtxCtor) {
+                try {
+                  audio.loop = _loop;
+                  audio.volume = _volume;
+                  audio.playbackRate = _playbackRate;
+                  const p = audio.play();
+                  if (p && p.catch) p.catch(function () {});
+                } catch (e) {}
+                return;
+              }
+              const actx = getSharedAudioCtx();
+              if (!actx || !_src) return;
+              stopWebAudio();
+              const myToken = _playToken;
+              const rate = Math.max(0.5, Math.min(2.0, _playbackRate || 1.0));
+              const vol = _volume;
+              const loopFlag = _loop;
+              loadSfxBuffer(_src).then(function (buf) {
+                if (!buf || myToken !== _playToken) return;
+                try {
+                  const srcNode = actx.createBufferSource();
+                  srcNode.buffer = buf;
+                  srcNode.loop = loopFlag;
+                  srcNode.playbackRate.value = rate;
+                  const gainNode = actx.createGain();
+                  gainNode.gain.value = vol;
+                  srcNode.connect(gainNode);
+                  gainNode.connect(actx.destination);
+                  srcNode.onended = function () {
+                    if (_activeSource === srcNode) _activeSource = null;
+                  };
+                  _activeSource = srcNode;
+                  srcNode.start(0);
+                } catch (e) {}
+              });
             },
             pause: function () {
-              try { audio.pause(); } catch (e) {}
+              if (_isBgm || !AudioCtxCtor) {
+                try { audio.pause(); } catch (e) {}
+              } else {
+                stopWebAudio();
+              }
             },
             stop: function () {
-              try {
-                audio.pause();
-                audio.currentTime = 0;
-              } catch (e) {}
+              if (_isBgm || !AudioCtxCtor) {
+                try {
+                  audio.pause();
+                  audio.currentTime = 0;
+                } catch (e) {}
+              } else {
+                stopWebAudio();
+              }
             }
           };
         },

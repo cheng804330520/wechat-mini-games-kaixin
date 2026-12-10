@@ -36,7 +36,7 @@ class AnimalEscapeGame {
     const sys = (typeof wx !== "undefined" && wx.getSystemInfoSync) ? wx.getSystemInfoSync() : { windowWidth: 375, windowHeight: 667, pixelRatio: 2, statusBarHeight: 20 };
     this.W = sys.windowWidth || 375;
     this.H = sys.windowHeight || 667;
-    this.DPR = Math.min(sys.pixelRatio || 2, 2);
+    this.DPR = Math.min(sys.pixelRatio || 2, (typeof wx !== "undefined" && wx.__isWebShim) ? 1.5 : 2);
     this.safeTop = (sys.statusBarHeight || 20) + 10;
     if (typeof wx !== "undefined" && wx.getMenuButtonBoundingClientRect) {
       try {
@@ -50,6 +50,7 @@ class AnimalEscapeGame {
     this.ctx.setTransform(this.DPR, 0, 0, this.DPR, 0, 0);
 
     this.imgs = { scene: null, species: {}, vfx: {} };
+    this.bakedIdle = {};
     this._loadImages();
     this._initRewardedAd();
 
@@ -788,9 +789,103 @@ class AnimalEscapeGame {
     this.ctx.drawImage(img, -w * px, -h * py, w, h);
   }
 
+  _getBakedIdle(sp) {
+    if (this.bakedIdle[sp]) return this.bakedIdle[sp];
+    const spImgs = this.imgs.species[sp];
+    const spMeta = MANIFEST.species[sp];
+    const cfg = MANIFEST.speciesCfg[sp];
+    if (!spImgs || !spImgs.body || !spImgs.body.width || !spImgs.head_normal || !spImgs.head_normal.width || !spImgs.tail || !spImgs.tail.width || !spImgs.paw_nub || !spImgs.paw_nub.width) {
+      return null;
+    }
+    const oc = (typeof wx !== "undefined" && wx.createCanvas)
+      ? wx.createCanvas()
+      : (typeof document !== "undefined" ? document.createElement("canvas") : null);
+    if (!oc || !oc.getContext) return null;
+    // Reference base size BW = 96px -> canvas 210x160 centered at (105, 80)
+    const BW = 96;
+    const BH = BW * (spMeta.body.h / spMeta.body.w) * 1.07;
+    const HH = BH * cfg.headScaleH;
+    const HW = HH * (spMeta.head_normal.w / spMeta.head_normal.h);
+    const TW = BW * cfg.tailScaleW;
+    const TH = TW * (spMeta.tail.h / spMeta.tail.w);
+    const NW = BW * cfg.nubW;
+    const NH = NW * (spMeta.paw_nub.h / spMeta.paw_nub.w);
+
+    const CW = 210, CH = 160;
+    oc.width = CW; oc.height = CH;
+    const c = oc.getContext("2d");
+    c.translate(CW * 0.5, CH * 0.5);
+
+    // Shadow
+    c.fillStyle = "rgba(38, 28, 18, 0.15)";
+    c.beginPath(); c.ellipse(0, 4, BW * 0.58, BH * 0.48, 0, 0, Math.PI * 2); c.fill();
+
+    // 4 paw nubs
+    const nubs = [
+      { bx: cfg.nubFX * BW, by: -cfg.nubFY * BH, fy: false, rot: -0.10 },
+      { bx: cfg.nubFX * BW, by:  cfg.nubFY * BH, fy: true,  rot:  0.10 },
+      { bx: cfg.nubBX * BW, by: -cfg.nubBY * BH, fy: false, rot: -0.22 },
+      { bx: cfg.nubBX * BW, by:  cfg.nubBY * BH, fy: true,  rot:  0.22 },
+    ];
+    for (const nb of nubs) {
+      c.save(); c.translate(nb.bx, nb.by); c.rotate(nb.rot);
+      if (nb.fy) c.scale(1, -1);
+      c.drawImage(spImgs.paw_nub, -NW * 0.25, -NH * 0.50, NW, NH);
+      c.restore();
+    }
+    // Tail
+    c.save(); c.translate(cfg.tailX * BW, 0);
+    c.drawImage(spImgs.tail, -TW * cfg.tailPivot[0], -TH * cfg.tailPivot[1], TW, TH);
+    c.restore();
+    // Body
+    c.drawImage(spImgs.body, -BW * 0.5, -BH * 0.5, BW, BH);
+    // Head
+    c.save(); c.translate(cfg.headX * BW, 0);
+    c.drawImage(spImgs.head_normal, -HW * cfg.headPivotX, -HH * 0.5, HW, HH);
+    c.restore();
+
+    const entry = { canvas: oc, cw: CW, ch: CH, refBW: BW };
+    this.bakedIdle[sp] = entry;
+    return entry;
+  }
+
   _drawAnimal(a, bodyW, t) {
     if (a.state === "DEAL" && a.dealAlpha <= 0.01) return;
     const ctx = this.ctx;
+
+    // 60FPS 高速合图通道：IDLE 与 DEAL 状态直接 1 次 drawImage 绘制预烘焙合图，减少 8x 绘图开销！
+    if (a.state === "IDLE" || a.state === "DEAL") {
+      const baked = this._getBakedIdle(a.sp);
+      if (baked) {
+        const sc = bodyW / baked.refBW;
+        const p = t + a.phase;
+        let sx = sc, sy = sc, rot = a.ang, liftY = 0, alpha = 1;
+        if (a.state === "DEAL") {
+          sx = sc * a.dealScale; sy = sc * a.dealScale;
+          alpha = a.dealAlpha; liftY = a.dealLiftY; rot = a.ang + a.dealSpin;
+        } else {
+          const br = Math.sin(p * 2.5);
+          const lb = a.dealLandBounce > 0 ? Math.sin(a.dealLandBounce * Math.PI) * 0.14 : 0;
+          sx = sc * (1 + br * 0.022 + lb);
+          sy = sc * (1 - br * 0.016 - lb * 0.8);
+        }
+        ctx.save();
+        if (alpha < 0.99) ctx.globalAlpha = alpha;
+        ctx.translate(a.x, a.y + liftY);
+        if (this.hintId === a.id && a.state === "IDLE") {
+          const pulse = 0.5 + 0.5 * Math.sin(t * 7);
+          ctx.save(); ctx.rotate(a.ang);
+          ctx.strokeStyle = "#fff176"; ctx.lineWidth = 3.8; ctx.globalAlpha = 0.65 + pulse * 0.35;
+          ctx.beginPath(); ctx.ellipse(0, 0, bodyW * (0.86 + pulse * 0.10), bodyW * (0.64 + pulse * 0.10), 0, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        }
+        ctx.rotate(rot);
+        ctx.scale(sx, sy);
+        ctx.drawImage(baked.canvas, -baked.cw * 0.5, -baked.ch * 0.5);
+        ctx.restore();
+        return;
+      }
+    }
     const cfg = MANIFEST.speciesCfg[a.sp];
     const spImgs = this.imgs.species[a.sp];
     const spMeta = MANIFEST.species[a.sp];
@@ -1371,7 +1466,7 @@ class AnimalEscapeGame {
 
     if (this.isDealing) {
       this.dealElapsed += dt;
-      if (this.dealElapsed < this.dealTotalDur - 0.16 && this.dealElapsed - this.lastDealSfxAt >= 0.072) {
+      if (this.dealElapsed < this.dealTotalDur - 0.16 && this.dealElapsed - this.lastDealSfxAt >= 0.095) {
         this.lastDealSfxAt = this.dealElapsed;
         AUDIO.playDeal(Math.min(1, this.dealElapsed / Math.max(0.3, this.dealTotalDur)));
       }
